@@ -1,0 +1,18 @@
+# Core
+python>=3.10
+
+# PyTorch (CUDA build – install matching your CUDA version)
+torch>=2.1.0
+torchvision>=0.16.0
+
+# Triton for custom GPU kernels
+triton>=2.1.0
+
+# HuggingFace (model loading only, NOT inference runtime)
+transformers>=4.40.0
+accelerate>=0.28.0
+sentencepiece
+
+# Utilities
+numpy
+tqdm
