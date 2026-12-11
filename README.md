@@ -72,7 +72,7 @@ Measured on an RTX 4050 Laptop (6 GB):
 On WSL2 the driver spills the remainder into host memory, so every token streams
 weights over PCIe (~11 GB/s measured vs ~190 GB/s VRAM). Both paths are therefore
 bound by weight bandwidth, not attention. On the profiled decode loop the attention
-kernel is **~1.5% of CUDA time**; GEMV (weight-streaming) kernels are ~98%.
+kernel is **~1% of CUDA time** (0.87% over 50 tokens in `profiling/decode_profile.py`; up to ~1.5% in shorter runs); GEMV (weight-streaming) kernels are ~99%.
 
 **Interpretation:**
 - Attention math is not the bottleneck; weight streaming is

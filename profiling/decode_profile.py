@@ -12,7 +12,7 @@ from torch.profiler import profile, record_function, ProfilerActivity
 
 from model.load_model import load_phi3
 from model.phi3_prefill import prefill
-from model.phi3_decode import decode_one_token
+from model.phi3_decode_triton import decode_one_token_triton
 
 
 MODEL_PATH = "/mnt/e/models/phi3_mini"
@@ -36,15 +36,15 @@ def main():
     with nvtx.range("prefill"):
         logits, past = prefill(model, input_ids)
 
-    # Start decode from last token
-    next_token = torch.argmax(logits[:, -1, :], dim=-1, keepdim=True)
+    # Start decode from last token (the Triton path works on hidden states)
+    next_token = torch.argmax(logits[:, -1:], dim=-1, keepdim=True)
+    hidden = model.model.embed_tokens(next_token)
 
     # ------------------------
-    # Warmup decode (VERY IMPORTANT)
+    # Warmup decode (VERY IMPORTANT: Triton JIT compile + allocator)
     # ------------------------
     for _ in range(10):
-        logits, past = decode_one_token(model, next_token, past)
-        next_token = torch.argmax(logits, dim=-1, keepdim=True)
+        hidden, past = decode_one_token_triton(model, hidden, past)
 
     torch.cuda.synchronize()
 
@@ -52,19 +52,21 @@ def main():
     # PART 1 — TORCH PROFILER (WHAT IS SLOW?)
     # ==========================================================
     with profile(
-        activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+        activities=[ProfilerActivity.CUDA],  # CUDA only: CPU ranges double-count kernel time
         record_shapes=False,
         with_stack=False,
     ) as prof:
         with nvtx.range("decode_loop"):
             for _ in range(50):
                 with record_function("decode_one_token"):
-                    logits, past = decode_one_token(
-                        model, next_token, past
+                    hidden, past = decode_one_token_triton(
+                        model, hidden, past
                     )
-                    next_token = torch.argmax(
-                        logits, dim=-1, keepdim=True
-                    )
+
+    events = prof.key_averages()
+    total = sum(e.device_time_total for e in events)
+    attn = sum(e.device_time_total for e in events if "decode_attention" in e.key)
+    print(f"\nAttention kernel share of CUDA time: {attn / total * 100:.2f}%")
 
     print("\n===== TOP CUDA OPS (DECODE) =====")
     print(
@@ -82,8 +84,7 @@ def main():
     start.record()
 
     for _ in range(100):
-        logits, past = decode_one_token(model, next_token, past)
-        next_token = torch.argmax(logits, dim=-1, keepdim=True)
+        hidden, past = decode_one_token_triton(model, hidden, past)
 
     end.record()
     torch.cuda.synchronize()
