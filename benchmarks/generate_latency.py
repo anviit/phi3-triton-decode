@@ -48,6 +48,10 @@ def main():
 
     hidden = model.model.embed_tokens(next_token)
 
+    # Warmup (Triton JIT compile + allocator) so timing excludes one-off costs
+    for _ in range(4):
+        hidden, kv_cache = decode_one_token_triton(model, hidden, kv_cache)
+
     # -------------------------
     # TRITON DECODE
     # -------------------------

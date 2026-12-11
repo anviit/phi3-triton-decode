@@ -2,6 +2,13 @@ import torch
 from kv_cache.kv_layout import KVCache
 
 
+def layer_kv(past, l):
+    """Return (k, v) for layer l from a legacy tuple cache or a transformers>=5 Cache."""
+    if hasattr(past, "layers"):
+        return past.layers[l].keys, past.layers[l].values
+    return past[l]
+
+
 @torch.no_grad()
 def prefill(model, input_ids, max_seq_len=512):
     """
@@ -37,7 +44,8 @@ def prefill(model, input_ids, max_seq_len=512):
         dtype=dtype,
     )
 
-    for l, (k, v) in enumerate(past):
+    for l in range(len(model.model.layers)):
+        k, v = layer_kv(past, l)
         kv_cache.k[l][:, :, :T, :] = k
         kv_cache.v[l][:, :, :T, :] = v
 

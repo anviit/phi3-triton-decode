@@ -56,18 +56,29 @@ This project shows **where Triton helps, where it doesn’t, and why**.
 
 ### End-to-End Decode (All Layers)
 
-Autoregressive generation with preallocated KV cache:
+Autoregressive generation with preallocated KV cache, 256 tokens, batch=1, fp16
+(`benchmarks/baseline_latency.py` vs `benchmarks/generate_latency.py`, both warmed up).
+Measured on an RTX 4050 Laptop (6 GB):
 
-- Tokens generated: 128  
-- Triton latency: **~560 ms/token** (batch=1, single sequence)
+| Implementation | ms/token |
+|---|---|
+| HF `generate()` (native KV cache) | ~361 |
+| Custom Triton decode + preallocated KV cache | ~307 |
+
+**~1.18× faster.** (The Triton path times the transformer layers only, excluding
+`lm_head`, which is ~3% of weight bytes.)
+
+**Important caveat:** Phi-3 Mini in fp16 is **7.6 GB of weights on a 6 GB GPU**.
+On WSL2 the driver spills the remainder into host memory, so every token streams
+weights over PCIe (~11 GB/s measured vs ~190 GB/s VRAM). Both paths are therefore
+bound by weight bandwidth, not attention. On the profiled decode loop the attention
+kernel is **~1.5% of CUDA time**; GEMV (weight-streaming) kernels are ~98%.
 
 **Interpretation:**
-- Attention math is no longer the bottleneck
-- Remaining cost dominated by:
-  - Python control flow
-  - Per-layer dispatch
-  - MLP compute
-- Further gains require **runtime-level changes**, not kernels
+- Attention math is not the bottleneck; weight streaming is
+- Large speedups from a faster attention kernel are not possible here
+- Further gains require fitting the model in VRAM (e.g. quantization) or
+  runtime-level changes, not kernels
 
 ---
 

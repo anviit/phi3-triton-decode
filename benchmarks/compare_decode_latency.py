@@ -7,7 +7,7 @@ sys.path.insert(0, ROOT)
 import torch
 
 from model.load_model import load_phi3
-from model.phi3_prefill import prefill
+from model.phi3_prefill import prefill, layer_kv
 from model.extract_qkv import project_qkv
 from model.decode_attention_ref import decode_attention_ref
 from kernels.decode_attention_wrapper import decode_attention_triton
@@ -93,7 +93,7 @@ def main():
     attn = layer.self_attn
 
     q, _, _ = project_qkv(attn, hidden)
-    k_cache, v_cache = past[0]
+    k_cache, v_cache = layer_kv(past, 0)
 
     # -----------------------------
     # BENCHMARK
